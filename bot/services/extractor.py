@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -149,9 +150,20 @@ class MediaExtractor:
             return str(default_cookies)
         return None
 
+    def _resolve_deno_path(self) -> str | None:
+        try:
+            import deno
+
+            found = deno.find_deno_bin()
+            if found and Path(found).exists():
+                return found
+        except Exception:
+            pass
+        return shutil.which("deno")
+
     def _base_ydl_opts(self, flat: bool = False, ignore_errors: bool = False) -> dict[str, Any]:
         opts: dict[str, Any] = {
-            "format": "bestaudio/best",
+            "format": "bestaudio*/best",
             "quiet": True,
             "no_warnings": True,
             "default_search": "ytsearch",
@@ -161,6 +173,9 @@ class MediaExtractor:
             "playlistend": self.max_playlist_items,
             "noplaylist": False,
         }
+        deno_path = self._resolve_deno_path()
+        if deno_path:
+            opts["js_runtimes"] = {"deno": {"path": deno_path}}
         cookiefile = self._resolve_cookies_file()
         if cookiefile:
             opts["cookiefile"] = cookiefile
