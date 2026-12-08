@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import random
+import subprocess
+import sys
 from typing import Any
 
-import yt_dlp
 from ytmusicapi import YTMusic
 
 from bot.models import Track
@@ -116,8 +118,18 @@ class AutoplayService:
             "playlistend": 15,
             "ignoreerrors": True,
         }
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(mix_url, download=False)
+        payload = json.dumps({"query_or_url": mix_url, "opts": opts})
+        proc = subprocess.run(
+            [sys.executable, "-m", "bot.services.ytdlp_worker"],
+            input=payload,
+            text=True,
+            capture_output=True,
+            timeout=45,
+        )
+        if not proc.stdout.strip():
+            return None
+        parsed = json.loads(proc.stdout.strip())
+        info = parsed.get("info") if parsed.get("ok") else None
 
         if not info or not info.get("entries"):
             return None

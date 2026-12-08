@@ -42,23 +42,10 @@ def configure_logging() -> None:
     root.addHandler(file_handler)
     root.addHandler(stream_handler)
 
-    # Keep noisy HTTP/gateway libraries readable while capturing voice/DAVE diagnostics
+    # Keep noisy HTTP/voice libraries readable
     logging.getLogger("discord.http").setLevel(logging.WARNING)
-
-    class _VoiceDaveFilter(logging.Filter):
-        def filter(self, record: logging.LogRecord) -> bool:
-            if record.levelno >= logging.INFO:
-                return True
-            msg = record.getMessage().lower()
-            if msg.startswith("for shard id") or "keeping shard id" in msg:
-                return False
-            return any(k in msg for k in ("dave", "mls", "transition", "secret key", "encryption", "voice websocket"))
-
-    voice_logger = logging.getLogger("discord.voice_state")
-    voice_logger.setLevel(logging.DEBUG)
-    gw_logger = logging.getLogger("discord.gateway")
-    gw_logger.setLevel(logging.DEBUG)
-    gw_logger.addFilter(_VoiceDaveFilter())
+    logging.getLogger("discord.gateway").setLevel(logging.INFO)
+    logging.getLogger("discord.voice_state").setLevel(logging.INFO)
 
 
 class DcSpotifyBot(commands.Bot):

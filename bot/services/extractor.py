@@ -3,14 +3,18 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+import platform
 import re
 import shutil
+import subprocess
+import sys
 import time
+import urllib.request
 from pathlib import Path
 from typing import Any
 
 import aiohttp
-import yt_dlp
 
 from bot.models import Track
 from bot.utils import clean_track_query, is_url, parse_spotify_url
@@ -18,6 +22,7 @@ from bot.utils import clean_track_query, is_url, parse_spotify_url
 logger = logging.getLogger(__name__)
 
 _STREAM_CACHE_TTL_SECONDS = 4 * 3600
+_QUICKJS_TAG = "v0.18.0"
 
 _NEXT_DATA_RE = re.compile(
     r'<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>',
@@ -150,6 +155,49 @@ class MediaExtractor:
             return str(default_cookies)
         return None
 
+    def _resolve_quickjs_path(self) -> str | None:
+        """Locate or download the lightweight ~1.8MB QuickJS-ng binary (low RAM JS solver)."""
+        system_qjs = shutil.which("qjs")
+        if system_qjs:
+            return system_qjs
+
+        sys_name = platform.system().lower()
+        machine = platform.machine().lower()
+        if sys_name == "windows":
+            asset = "qjs-windows-x86_64.exe"
+            local_name = "qjs.exe"
+        elif sys_name == "linux":
+            if "aarch64" in machine or "arm64" in machine:
+                asset = "qjs-linux-aarch64"
+            else:
+                asset = "qjs-linux-x86_64"
+            local_name = "qjs"
+        elif sys_name == "darwin":
+            asset = "qjs-darwin-arm64" if "arm" in machine else "qjs-darwin-x86_64"
+            local_name = "qjs"
+        else:
+            return None
+
+        bin_dir = Path("bin")
+        local_qjs = bin_dir / local_name
+        if local_qjs.exists() and local_qjs.stat().st_size > 100_000:
+            return str(local_qjs.resolve())
+
+        url = f"https://github.com/quickjs-ng/quickjs/releases/download/{_QUICKJS_TAG}/{asset}"
+        try:
+            bin_dir.mkdir(exist_ok=True)
+            tmp_path = bin_dir / f"{local_name}.tmp"
+            logger.info("Downloading lightweight QuickJS-ng (%s) for low-RAM YouTube extraction...", asset)
+            with urllib.request.urlopen(url, timeout=20) as resp:
+                tmp_path.write_bytes(resp.read())
+            tmp_path.replace(local_qjs)
+            if sys_name != "windows":
+                os.chmod(local_qjs, 0o755)
+            return str(local_qjs.resolve())
+        except Exception as exc:
+            logger.warning("Could not download QuickJS-ng (%s): %s", url, exc)
+            return None
+
     def _resolve_deno_path(self) -> str | None:
         try:
             import deno
@@ -173,9 +221,13 @@ class MediaExtractor:
             "playlistend": self.max_playlist_items,
             "noplaylist": False,
         }
-        deno_path = self._resolve_deno_path()
-        if deno_path:
-            opts["js_runtimes"] = {"deno": {"path": deno_path}}
+        qjs_path = self._resolve_quickjs_path()
+        if qjs_path:
+            opts["js_runtimes"] = {"quickjs": {"path": qjs_path}}
+        else:
+            deno_path = self._resolve_deno_path()
+            if deno_path:
+                opts["js_runtimes"] = {"deno": {"path": deno_path}}
         cookiefile = self._resolve_cookies_file()
         if cookiefile:
             opts["cookiefile"] = cookiefile
@@ -188,8 +240,24 @@ class MediaExtractor:
         ignore_errors: bool = False,
     ) -> dict[str, Any] | None:
         opts = self._base_ydl_opts(flat=flat, ignore_errors=ignore_errors)
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            return ydl.extract_info(query_or_url, download=False)
+        payload = json.dumps({"query_or_url": query_or_url, "opts": opts})
+        proc = subprocess.run(
+            [sys.executable, "-m", "bot.services.ytdlp_worker"],
+            input=payload,
+            text=True,
+            capture_output=True,
+            timeout=60,
+        )
+        raw_out = proc.stdout.strip()
+        if not raw_out:
+            if proc.returncode != 0:
+                raise RuntimeError(proc.stderr.strip() or f"yt-dlp worker exited with {proc.returncode}")
+            return None
+
+        data = json.loads(raw_out)
+        if not data.get("ok"):
+            raise RuntimeError(data.get("error") or "yt-dlp extraction failed")
+        return data.get("info")
 
     async def resolve_spotify(
         self,

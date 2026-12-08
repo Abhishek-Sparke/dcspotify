@@ -7,6 +7,7 @@ import pytest
 
 from bot.models import Track
 from bot.services.extractor import MediaExtractor, parse_spotify_embed_html
+from bot.services.ytdlp_worker import prune_info
 
 
 def test_parse_spotify_embed_html_track() -> None:
@@ -114,3 +115,20 @@ async def test_resolve_stream_falls_back_to_soundcloud() -> None:
     assert headers == {"User-Agent": "SC"}
     assert calls[-1].startswith("scsearch3:")
     await extractor.close()
+
+
+def test_prune_info_strips_heavy_fields() -> None:
+    raw = {
+        "id": "abc123",
+        "title": "Test Song",
+        "url": "https://cdn.example/audio.webm",
+        "formats": [{"format_id": "huge"}] * 20,
+        "automatic_captions": {"en": [{"url": "huge"}]},
+        "thumbnails": [{"url": "https://img/small.jpg"}, {"url": "https://img/large.jpg"}],
+    }
+    pruned = prune_info(raw)
+    assert pruned is not None
+    assert pruned["id"] == "abc123"
+    assert pruned["thumbnail"] == "https://img/large.jpg"
+    assert "formats" not in pruned
+    assert "automatic_captions" not in pruned

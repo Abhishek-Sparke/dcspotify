@@ -256,7 +256,7 @@ class GuildMusicPlayer:
                 self._playback_error = None
                 self._track_done_event.clear()
 
-                before_opts = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -nostdin"
+                before_opts = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -threads 1 -probesize 32768 -analyzeduration 0 -nostdin"
                 ua = headers.get("User-Agent")
                 if ua:
                     safe_ua = ua.replace('"', "")
