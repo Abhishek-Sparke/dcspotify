@@ -141,6 +141,14 @@ class MediaExtractor:
         if self._session and not self._session.closed:
             await self._session.close()
 
+    def _resolve_cookies_file(self) -> str | None:
+        if self.cookies_file and Path(self.cookies_file).exists():
+            return self.cookies_file
+        default_cookies = Path("cookies.txt")
+        if default_cookies.exists():
+            return str(default_cookies)
+        return None
+
     def _base_ydl_opts(self, flat: bool = False, ignore_errors: bool = False) -> dict[str, Any]:
         opts: dict[str, Any] = {
             "format": "bestaudio/best",
@@ -153,8 +161,9 @@ class MediaExtractor:
             "playlistend": self.max_playlist_items,
             "noplaylist": False,
         }
-        if self.cookies_file:
-            opts["cookiefile"] = self.cookies_file
+        cookiefile = self._resolve_cookies_file()
+        if cookiefile:
+            opts["cookiefile"] = cookiefile
         return opts
 
     def _extract_sync(

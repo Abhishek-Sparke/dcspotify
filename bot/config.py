@@ -55,6 +55,18 @@ class BotConfig:
                 return default
 
         cookies = os.getenv("YTDLP_COOKIES_FILE", "").strip() or None
+        cookies_b64 = os.getenv("YTDLP_COOKIES_B64", "").strip()
+        if cookies_b64:
+            import base64
+            from pathlib import Path
+
+            target_path = Path(cookies or "cookies.txt")
+            try:
+                target_path.write_bytes(base64.b64decode(cookies_b64))
+                cookies = str(target_path)
+            except Exception:
+                pass
+
         genius = os.getenv("GENIUS_API_TOKEN", "").strip() or None
 
         return cls(
