@@ -1,0 +1,20 @@
+# Sample systemd unit for 24/7 free Linux VPS hosting (e.g. Oracle Cloud Always Free)
+# 1. Copy to /etc/systemd/system/dcspotify.service (adjust User & paths)
+# 2. sudo systemctl daemon-reload && sudo systemctl enable --now dcspotify
+
+[Unit]
+Description=dcspotify Discord Music Bot (24/7)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/dcspotify
+ExecStart=/home/ubuntu/dcspotify/.venv/bin/python /home/ubuntu/dcspotify/run_24_7.py
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

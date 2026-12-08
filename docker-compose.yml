@@ -1,0 +1,11 @@
+services:
+  dcspotify:
+    build: .
+    container_name: dcspotify-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./logs:/app/logs
+    ports:
+      - "8080:8080"
